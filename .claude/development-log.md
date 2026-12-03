@@ -369,3 +369,7 @@ Cloudflare gave `/app.js` and `/style.css` a 4-hour browser cache (`max-age=1440
 - `textfix.doubtful`: with `CLIPCROW_REFINE_DOUBTFUL=1` (OFF by default) text correction sends only sentences with a word under 0.6 confidence, a mean under 0.85, or Hindi words in Marathi. Thresholds are a first guess; `clipcrow compare-models` measures how many corrections it would miss.
 - `clipcrow compare-models` (aicompare.py): runs the current and a cheaper model on one transcript and compares decisions (window ranking, text corrections, retake cuts) against fixed thresholds; nothing that can change a result is on until it passes on real recordings. `plan.score_windows` and `textfix.corrections` were pulled out of `plan_edl` / `refine` so the tool and the planner share the code.
 - Operator > "AI usage" card (`/api/admin/ai-usage`): tokens and list-price cost by kind of call and model for the last 30 days, and what the cache saved.
+
+## 2026-12-03: editor fixes
+- The clip editor crashed on single-person videos (`/speakers` answers `{available: false}` without `seats`; the page called `.map` on it). Guarded in app.js, with a test.
+- Re-trimming (or choosing a framing for) a clip that had graphics shown whole (`fit_spans`) was refused with "fit_spans belong to framing 'track'": the editor reset the framing but kept the spans. `editor.apply_edit` now clears them with the framing (they are planned again with it); test in test_editor.py.

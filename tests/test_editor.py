@@ -101,6 +101,19 @@ def test_trimming_a_face_tracked_clip_asks_for_the_framing_to_be_planned_again()
     assert none is None and kept.clips[0].layout.framing == "track"
 
 
+def test_a_clip_with_graphics_shown_whole_can_be_retrimmed_or_reframed():
+    """fit_spans only exist with framing 'track': when the framing is reset by a trim or a framing choice they go too (it was refused with "fit_spans belong to framing 'track'")."""
+    layout = {"framing": "track", "reframe": [{"t": 0, "cx": 0.3}, {"t": 5, "cx": 0.6}], "fit_spans": [{"t0": 2.0, "t1": 4.0}]}
+    new, replan = edit(edl_with(layout), source_in=12, source_out=40)
+    assert replan == "switch" and new.clips[0].layout.framing == "cover" and not new.clips[0].layout.fit_spans
+    new, _ = edit(edl_with(layout), framing="cover")
+    assert new.clips[0].layout.framing == "cover" and not new.clips[0].layout.fit_spans
+    new, _ = edit(edl_with(layout), framing="fit_blur")
+    assert new.clips[0].layout.framing == "fit_blur" and not new.clips[0].layout.fit_spans
+    kept, none = edit(edl_with(layout), title="x")                    # a text edit keeps them
+    assert none is None and len(kept.clips[0].layout.fit_spans) == 1
+
+
 def test_framing_choices():
     layout = {"framing": "track", "reframe": [{"t": 0, "cx": 0.3}]}
     new, replan = edit(edl_with(layout), framing="fit_blur")

@@ -255,7 +255,7 @@ def apply_edit(edl: EDL, clip_id: str, edit: ClipEdit, *, source_duration: float
         changed.append("framing")
     elif edit.framing in ("cover", "fit_blur"):
         if layout["framing"] != edit.framing or layout.get("reframe") or layout.get("split"):
-            d["layout"] = {**layout, "framing": edit.framing, "reframe": [], "split": []}
+            d["layout"] = {**layout, "framing": edit.framing, "reframe": [], "split": [], "fit_spans": []}
             changed.append("framing")
     elif edit.follow == -1 or edit.framing == "auto" or edit.multi is not None:
         replan = edit.multi or "switch"
@@ -263,7 +263,7 @@ def apply_edit(edl: EDL, clip_id: str, edit: ClipEdit, *, source_duration: float
     elif trimmed and layout["framing"] in ("track", "split"):
         replan = "switch"
     if replan:
-        d["layout"] = {**d["layout"], "framing": "cover", "reframe": [], "split": []}      # apply_framing plans it afresh
+        d["layout"] = {**d["layout"], "framing": "cover", "reframe": [], "split": [], "fit_spans": []}      # apply_framing plans it afresh
     if edit.punch_ins is not None:
         have = bool(d["layout"].get("punch_ins"))
         if edit.punch_ins and not have:
