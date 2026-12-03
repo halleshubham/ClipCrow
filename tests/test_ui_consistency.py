@@ -72,3 +72,9 @@ def test_a_select_is_drawn_as_a_control_you_open_not_as_a_text_box():
 def test_a_false_value_is_never_appended_to_the_page_as_text():
     """`el()` skips false in its children, but `node.append(cond && el(...))` writes the word "false" into the header."""
     assert not re.findall(r"\.append\([^)\n]*\b\w+(?:\.\w+)* && el\(", read("app.js")), "use ...(cond ? [el(...)] : []) with append"
+
+
+def test_the_clip_editor_does_not_assume_a_speakers_answer_has_seats():
+    """A video with one person answers /speakers with {available: false} and no ``seats``: the editor must treat that as "no seats", not call .map on undefined."""
+    js = read("app.js")
+    assert "!seatInfo.available || !Array.isArray(seatInfo.seats)) seatInfo = null" in js

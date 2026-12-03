@@ -1720,6 +1720,7 @@ async function clipEditorView(jobId, clipId) {
   let view = await api(`/jobs/${jobId}/clips/${clipId}`);
   let seatInfo = null;
   try { seatInfo = await api(`/jobs/${jobId}/speakers`); } catch (_) { seatInfo = null; }        // only a video with several people has seats
+  if (!seatInfo || !seatInfo.available || !Array.isArray(seatInfo.seats)) seatInfo = null;           // one person: the answer is {available: false} with no seats
   let timer = null, dead = false, pick = 'start', shownRev = null;
   const base = `/jobs/${jobId}/clips/${clipId}`;
   const f = {};
