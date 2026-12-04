@@ -51,7 +51,7 @@ from .mailer import MailQueue, Mailer, Message, Outbox, billing_mail, job_done_m
 from .billing import BillingError, Razorpay, apply_event
 from .docstore import DocStore, store_mode
 from .brand import MAX_LOGO_BYTES, MAX_OVERLAY_BYTES, MAX_MUSIC_BYTES, MAX_OUTRO_BYTES, TRACK_ID, BrandStore, track_path
-from .editor import ClipEdit, clip_view, TranscriptEdit, transcript_view
+from .editor import ClipEdit, clip_view, script_view, TranscriptEdit, transcript_view
 from .jobs import VIDEO_SUFFIXES, Job, JobStore, Params
 from .plans import Payg, Catalog, load_catalog
 from .publish import LIMITS, PublishError, SocioBird, caption_html, settings_for, validate_when
@@ -2401,6 +2401,15 @@ def create_app(data_dir: str | Path, pipeline: Pipeline, *, max_upload_mb: int =
         except (KeyError, OSError):
             raise HTTPException(404, "The plan for this clip is not on disk.")
         return {**view, "render": job.clip(clip_id).model_dump()}
+
+    @app.get("/api/jobs/{job_id}/clips/{clip_id}/script", dependencies=[Depends(authed)])
+    def clip_script(job_id: str, clip_id: str, request: Request) -> dict:
+        """Every word of the recording with its times, so the editor can pick a start and an end anywhere (not only near the clip)."""
+        editable(job_id, clip_id, request)
+        try:
+            return script_view(load_edl(store.edl_path(job_id)))
+        except (KeyError, OSError):
+            raise HTTPException(404, "The plan for this clip is not on disk.")
 
     @app.put("/api/jobs/{job_id}/clips/{clip_id}", dependencies=[Depends(authed)])
     def clip_put(job_id: str, clip_id: str, edit: ClipEdit, request: Request) -> dict:

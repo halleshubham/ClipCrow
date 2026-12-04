@@ -1746,19 +1746,25 @@ async function clipEditorView(jobId, clipId) {
   const num = (id, value) => (f[id] = el('input', { id, type: 'number', min: '0', max: String(Math.ceil(view.source_duration)), step: '0.1', value: String(value) }));
   num('source_in', view.source_in); num('source_out', view.source_out);
   const length = el('span', { class: 'small muted' });
-  const wordBox = el('div', { class: 'words', role: 'group', 'aria-label': 'Transcript around the clip' });
-  const wordEls = view.words.map((w) => el('button', {
-    type: 'button', class: 'word deva', translate: 'no', title: `${fmt(w.s)}`, text: w.w,
-    onclick: () => { f[pick === 'start' ? 'source_in' : 'source_out'].value = (pick === 'start' ? w.s : w.e).toFixed(2); trimChanged(); },
-  }));
-  wordBox.append(...wordEls);
+  const wordBox = el('div', { class: 'words', role: 'group', 'aria-label': 'Transcript of the recording' });
+  const wordNote = el('div', { class: 'small muted', role: 'status', text: 'Loading the whole script…' });
+  let words = view.words.map((w) => ({ w: w.w, s: w.s, e: w.e }));           // the words around the clip at first, the whole script once it has loaded
+  let wordEls = [];
+  const drawWords = () => {
+    wordEls = words.map((w) => el('button', {
+      type: 'button', class: 'word deva', translate: 'no', title: `${fmt(w.s)}`, text: w.w,
+      onclick: () => { f[pick === 'start' ? 'source_in' : 'source_out'].value = (pick === 'start' ? w.s : w.e).toFixed(2); trimChanged(); },
+    }));
+    wordBox.replaceChildren(...wordEls);
+  };
+  drawWords();
   const pickBtn = (which, label) => el('button', { type: 'button', class: 'btn', 'data-pick': which, text: label, 'aria-pressed': which === pick ? 'true' : 'false',
     onclick: () => { pick = which; for (const b of pickRow.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.pick === pick)); } });
   const pickRow = el('div', { class: 'row' }, pickBtn('start', 'Click a word to set the start'), pickBtn('end', 'Click a word to set the end'));
   function trimChanged() {
     const a = parseFloat(f.source_in.value), b = parseFloat(f.source_out.value);
     length.textContent = Number.isFinite(a) && Number.isFinite(b) ? `${(b - a).toFixed(1)} s` : '';
-    wordEls.forEach((el_, i) => { const w = view.words[i]; el_.classList.toggle('in', w.s >= a - 0.01 && w.e <= b + 0.01); });
+    wordEls.forEach((el_, i) => { const w = words[i]; el_.classList.toggle('in', w.s >= a - 0.01 && w.e <= b + 0.01); });
   }
   f.source_in.addEventListener('input', trimChanged); f.source_out.addEventListener('input', trimChanged);
 
@@ -1877,7 +1883,7 @@ async function clipEditorView(jobId, clipId) {
           el('div', { class: 'grid2', style: { marginTop: 0 } }, field('Speaker name', f.speaker_name), field('Role', f.speaker_title)),
           field('Stat pill', f.stat, 'A short figure like "10x". Leave empty to remove it.')),
         group('Cut points', el('div', { class: 'grid2', style: { marginTop: 0 } }, field('Start (seconds)', f.source_in), field('End (seconds)', f.source_out)),
-          length, pickRow, wordBox),
+          length, pickRow, wordBox, wordNote),
         group('Captions', el('label', { class: 'check', for: 'cap_enabled' }, f.cap_enabled, el('span', { text: 'Show captions' })),
           el('div', { class: 'grid2', style: { marginTop: '12px' } }, field('Words per line', f.cap_words), field('Font', f.cap_font), field('Motion', f.cap_anim),
             field('Text colour', f.cap_color), field('Highlight colour', f.cap_hl)),
@@ -1906,6 +1912,15 @@ async function clipEditorView(jobId, clipId) {
         err,
         el('div', { class: 'row' }, saveBtn, resetBtn)))));
   trimChanged();
+  api(`${base}/script`).then((r) => {                                       // the whole recording, so a start or an end can be picked anywhere
+    if (dead) return;
+    words = r.words.map(([w, st, en]) => ({ w, s: st, e: en }));
+    drawWords();
+    trimChanged();
+    wordNote.textContent = `The whole script (${words.length.toLocaleString()} words)${r.truncated ? ', the first part only: type the time for the rest' : ''}. Pick Start or End above, then click a word.`;
+    const first = wordEls.find((x) => x.classList.contains('in'));
+    if (first) wordBox.scrollTop = Math.max(0, first.getBoundingClientRect().top - wordBox.getBoundingClientRect().top + wordBox.scrollTop - 40);
+  }).catch(() => { wordNote.textContent = 'Only the words around the clip could be loaded: type a time to go further.'; });
   showPlayer(view.render); showStatus(view.render);
   if (view.render.render === 'queued' || view.render.render === 'rendering') timer = setTimeout(poll, 1500);
   return { cleanup() { dead = true; clearTimeout(timer); } };

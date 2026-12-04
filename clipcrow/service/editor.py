@@ -22,6 +22,7 @@ from ..punch import plan_punch_ins, sentence_spans
 from ..transitions import hard_cuts
 
 MIN_SECONDS, MAX_SECONDS = 3.0, 90.0
+MAX_SCRIPT_WORDS = 40_000   # the whole script offered for picking a start and an end (a two-hour talk is about 20,000 words)
 WORD_CONTEXT = 6.0          # seconds of transcript shown around the clip for picking cut points
 
 
@@ -296,6 +297,12 @@ def apply_edit(edl: EDL, clip_id: str, edit: ClipEdit, *, source_duration: float
                                    "clips": [c.model_dump(exclude_none=True) for c in clips]}), replan
     except ValidationError as e:
         raise ValueError(f"That change is not allowed. {_first_line(e)}") from e
+
+
+def script_view(edl: EDL) -> dict:
+    """The WHOLE transcript as ``[word, start, end]`` rows, for choosing a clip's first and last word anywhere in the recording (``clip_view`` only carries the words around the clip)."""
+    rows = [[w.w, round(w.s, 2), round(w.e, 2)] for w in edl.transcript[:MAX_SCRIPT_WORDS]]
+    return {"words": rows, "truncated": len(edl.transcript) > MAX_SCRIPT_WORDS}
 
 
 def clip_view(edl: EDL, clip_id: str, *, source_duration: float) -> dict:

@@ -133,6 +133,16 @@ def test_the_view_lists_plain_values_and_the_words_around_the_clip():
     assert v["captions"]["max_words"] == 4 and "Noto Serif Devanagari" in v["fonts"]
 
 
+def test_the_script_is_every_word_of_the_recording_not_only_those_near_the_clip():
+    from clipcrow.service.editor import MAX_SCRIPT_WORDS, script_view
+    words = [{"w": f"w{i}", "s": i, "e": i + 0.5} for i in range(0, 100)]
+    edl = EDL.model_validate({**edl_with().model_dump(exclude_none=True), "transcript": words})
+    v = script_view(edl)
+    assert len(v["words"]) == 100 and v["words"][0] == ["w0", 0, 0.5] and v["words"][-1][1] == 99 and v["truncated"] is False
+    assert len(clip_view(edl, "c1", source_duration=600)["words"]) < 100                  # the clip's own view stays small
+    assert MAX_SCRIPT_WORDS >= 20_000
+
+
 # --- the API ----------------------------------------------------------------------------------
 
 def done_job(tmp_path, video_bytes, pipeline=None, **kw):
@@ -167,6 +177,16 @@ def test_editing_a_clip_saves_the_plan_and_re_renders_it(tmp_path, video_bytes):
     assert next(x for x in edl.clips if x.id == cid).title == "संपादित शीर्षक"
     assert (tmp_path / "data" / "jobs" / jid / "out" / "edl.original.json").is_file()
     assert c.get(f"/api/jobs/{jid}/clips/{cid}/video").content.startswith(b"re-rendered")
+
+
+def test_the_whole_script_is_served_to_the_editor_of_a_clip(tmp_path, video_bytes):
+    c, app, pipe, job = done_job(tmp_path, video_bytes)
+    jid, cid = job["id"], job["clips"][0]["id"]
+    near = c.get(f"/api/jobs/{jid}/clips/{cid}").json()["words"]
+    whole = c.get(f"/api/jobs/{jid}/clips/{cid}/script").json()
+    assert len(whole["words"]) >= len(near) and all(len(r) == 3 for r in whole["words"]) and whole["truncated"] is False
+    assert c.get(f"/api/jobs/{jid}/clips/c99/script").status_code == 404
+    assert c.get(f"/api/jobs/{'0' * 12}/clips/{cid}/script").status_code == 404
 
 
 def test_an_edit_that_changes_nothing_does_not_render(tmp_path, video_bytes):

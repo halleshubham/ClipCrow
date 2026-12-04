@@ -373,3 +373,6 @@ Cloudflare gave `/app.js` and `/style.css` a 4-hour browser cache (`max-age=1440
 ## 2026-12-03: editor fixes
 - The clip editor crashed on single-person videos (`/speakers` answers `{available: false}` without `seats`; the page called `.map` on it). Guarded in app.js, with a test.
 - Re-trimming (or choosing a framing for) a clip that had graphics shown whole (`fit_spans`) was refused with "fit_spans belong to framing 'track'": the editor reset the framing but kept the spans. `editor.apply_edit` now clears them with the framing (they are planned again with it); test in test_editor.py.
+
+## 2026-12-04: pick a clip's start and end from the whole script
+The clip editor's word box only held the words within 6 s of the clip. `GET /api/jobs/{id}/clips/{clip}/script` (`editor.script_view`, at most 40,000 words, same ownership rule as the clip) returns every word with its times; the editor shows the nearby words at once, then swaps in the whole script and scrolls to the clip. Checked in a real browser (Playwright) against the fake pipeline: a word at 0 s set the start of a clip that began at 63 s.
