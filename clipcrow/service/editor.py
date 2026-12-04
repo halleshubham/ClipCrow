@@ -96,11 +96,16 @@ def _set_text(overlays: list[dict], kind: str, field: str, value: str, new: dict
 def _brand_edit(edl: EDL, clip: Clip, d: dict, edit: ClipEdit) -> list[str]:
     """Cover title, logo and ending video: switched on and off, never re-styled here (the style stays as it was made)."""
     changed: list[str] = []
-    if edit.cover is not None or edit.cover_text is not None:
-        cur = d.get("cover")
-        hook = next((o["text"] for o in d["overlays"] if o["kind"] == "hook" and o.get("text", "").strip()), "")
-        default = re.sub(r"\s+", " ", hook or d.get("title", "")).strip()[:80]
+    cur = d.get("cover")
+    hook = next((o["text"] for o in d["overlays"] if o["kind"] == "hook" and o.get("text", "").strip()), "")
+    default = re.sub(r"\s+", " ", hook or d.get("title", "")).strip()[:80]
+    was = branding.cover_text(clip)                                   # what the cover said by default before this edit (the hook, else the title)
+    # A cover whose words nobody wrote follows the hook line / title: change those and the cover changes with them. Words a person typed stay as they are.
+    follows = bool(cur and cur.get("enabled", True) and edit.cover_text is None and cur.get("text") == was and default and default != was)
+    if edit.cover is not None or edit.cover_text is not None or follows:
         text = (cur or {}).get("text") or default
+        if follows:
+            text = default
         if edit.cover_text is not None:
             text = edit.cover_text.strip() or default          # "" goes back to the hook (or title)
         if edit.cover is False:

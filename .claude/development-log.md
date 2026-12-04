@@ -376,3 +376,8 @@ Cloudflare gave `/app.js` and `/style.css` a 4-hour browser cache (`max-age=1440
 
 ## 2026-12-04: pick a clip's start and end from the whole script
 The clip editor's word box only held the words within 6 s of the clip. `GET /api/jobs/{id}/clips/{clip}/script` (`editor.script_view`, at most 40,000 words, same ownership rule as the clip) returns every word with its times; the editor shows the nearby words at once, then swaps in the whole script and scrolls to the clip. Checked in a real browser (Playwright) against the fake pipeline: a word at 0 s set the start of a clip that began at 63 s.
+
+## 2026-12-04: editing the title and the cover words
+- The cover's words were fixed when the clip was made (the hook line, else the title), so editing the hook line or the title left the old words on the cover. `editor._brand_edit`: a cover whose words equal what the default was before the edit now follows the hook / title; words a person typed, and a cover that is switched off, are left alone. Tests in test_editor.py.
+- The title is the posting title and is not drawn on the video (only the cover and the hook line are). The editor now says so under the field (the card is "Words on screen").
+- Checked that the words do reach the compiled project: edited hook and cover words are in `compositions/cover.html` / `cards.html` after `apply_edit` + `compile_clip`. A real render was not run here.

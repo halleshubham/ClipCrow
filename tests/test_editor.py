@@ -114,6 +114,28 @@ def test_a_clip_with_graphics_shown_whole_can_be_retrimmed_or_reframed():
     assert none is None and len(kept.clips[0].layout.fit_spans) == 1
 
 
+def test_a_cover_nobody_worded_follows_the_hook_and_the_title_but_typed_words_stay():
+    from clipcrow import branding
+    base = edl_with()
+    clip = base.clips[0]
+    cover = branding.make_cover(clip, branding.BrandKit())
+    assert cover is not None and cover.text == "जुना हुक"                       # the cover started as the hook line
+    edl = EDL.model_validate({**base.model_dump(exclude_none=True), "clips": [{**clip.model_dump(exclude_none=True), "cover": cover.model_dump(exclude_none=True)}]})
+    new, _ = edit(edl, hook="नवा हुक")
+    assert new.clips[0].cover.text == "नवा हुक" and new.clips[0].cover.enabled                 # follows the hook
+    typed, _ = edit(edl, cover_text="माझे शब्द")
+    assert typed.clips[0].cover.text == "माझे शब्द"
+    later, _ = edit(typed, hook="आणखी एक हुक")
+    assert later.clips[0].cover.text == "माझे शब्द"                                              # words a person typed stay
+    both, _ = edit(edl, hook="नवा हुक", cover_text="फक्त हे")
+    assert both.clips[0].cover.text == "फक्त हे"
+    nohook, _ = edit(edl, hook="")                                                              # no hook: the cover follows the title
+    assert nohook.clips[0].cover.text == (clip.title or nohook.clips[0].cover.text)
+    off = edl.clips[0].cover.model_copy(update={"enabled": False})
+    gone, _ = edit(EDL.model_validate({**edl.model_dump(exclude_none=True), "clips": [{**edl.clips[0].model_dump(exclude_none=True), "cover": off.model_dump(exclude_none=True)}]}), hook="नवा हुक")
+    assert gone.clips[0].cover.text == cover.text and not gone.clips[0].cover.enabled          # a cover that is switched off is left alone
+
+
 def test_framing_choices():
     layout = {"framing": "track", "reframe": [{"t": 0, "cx": 0.3}]}
     new, replan = edit(edl_with(layout), framing="fit_blur")

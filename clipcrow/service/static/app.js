@@ -1879,7 +1879,7 @@ async function clipEditorView(jobId, clipId) {
     el('div', { class: 'cols' },
       el('div', { class: 'stack edcol sticky', style: { gap: '12px' } }, player, status),
       el('div', { class: 'stack grow', style: { flex: '999 1 420px' } },
-        group('Words on screen', field('Title', f.title), field('Hook line (first seconds)', f.hook, 'Leave empty to remove it.'),
+        group('Words on screen', field('Title', f.title, 'The title you post with. It is not drawn on the video; the hook line and the cover words are. A cover nobody worded follows the hook line, or the title when there is no hook.'), field('Hook line (first seconds)', f.hook, 'Leave empty to remove it.'),
           el('div', { class: 'grid2', style: { marginTop: 0 } }, field('Speaker name', f.speaker_name), field('Role', f.speaker_title)),
           field('Stat pill', f.stat, 'A short figure like "10x". Leave empty to remove it.')),
         group('Cut points', el('div', { class: 'grid2', style: { marginTop: 0 } }, field('Start (seconds)', f.source_in), field('End (seconds)', f.source_out)),
