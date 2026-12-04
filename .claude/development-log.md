@@ -381,3 +381,11 @@ The clip editor's word box only held the words within 6 s of the clip. `GET /api
 - The cover's words were fixed when the clip was made (the hook line, else the title), so editing the hook line or the title left the old words on the cover. `editor._brand_edit`: a cover whose words equal what the default was before the edit now follows the hook / title; words a person typed, and a cover that is switched off, are left alone. Tests in test_editor.py.
 - The title is the posting title and is not drawn on the video (only the cover and the hook line are). The editor now says so under the field (the card is "Words on screen").
 - Checked that the words do reach the compiled project: edited hook and cover words are in `compositions/cover.html` / `cards.html` after `apply_edit` + `compile_clip`. A real render was not run here.
+
+## 2026-12-04: scheduled posts that were not fully published (intermittent)
+Causes found in the code, not reproduced against a live SocioBird:
+- A restart (every deploy, and the earlier crashes) dropped the upload thread (`publish_pool.shutdown(cancel_futures=True)`) and left the post rows "queued" for ever. At start, any "queued" post row is now marked failed with "The server restarted before this reached SocioBird. Schedule it again." (not re-run automatically: a post that was created but not recorded would be duplicated).
+- The upload read the whole clip into memory and built a second copy for the multipart body (two uploads at once: up to ~1 GB). It is now streamed from the disk (`_MultipartFile`, length announced).
+- No retry: a busy SocioBird (429/5xx) or a dropped connection failed the post. The upload is tried up to 3 times (2 s, 6 s pauses); creating a post is repeated only after a 429 (a 5xx may have created it already).
+- A copy that arrived short was posted as it was. After each upload the size of the copy is asked of SocioBird's media host (a one-byte Range request; the answer carries the total) and a different size is uploaded again; an unmeasurable copy is not refused.
+Seen in the operator's SocioBird: ClipCrow posts on 1 Dec failed on X ("failed to process the uploaded video", "media server did not honor the range request") and Instagram (error 2207085); a later range request to the media host was answered correctly (206).

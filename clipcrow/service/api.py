@@ -346,6 +346,10 @@ def create_app(data_dir: str | Path, pipeline: Pipeline, *, max_upload_mb: int =
     style_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="clipcrow-style")
     for _owner, _rec in styles.stale_analyzing():           # a restart interrupted these: nothing is measuring them now
         styles.fail(_owner, _rec.id, "The server restarted while this was being measured. Upload the reference again.")
+    for _b in store.briefs():                              # a restart cut these off before they reached SocioBird: say so, instead of "queued" for ever
+        for _r in store.posts(_b.id):
+            if _r.get("status") == "queued":
+                store.update_post(_b.id, _r["id"], "failed", "The server restarted before this reached SocioBird. Schedule it again.")
     if start_runner:
         runner.recover()
     @asynccontextmanager

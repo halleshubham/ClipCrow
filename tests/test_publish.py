@@ -108,7 +108,8 @@ def test_the_client_sends_the_key_only_in_the_authorization_header_over_https(mo
             return False
 
     def fake_open(req, timeout):
-        seen.update(url=req.full_url, auth=req.get_header("Authorization"), ctype=req.get_header("Content-type"), body=req.data)
+        body = req.data if isinstance(req.data, bytes) else req.data.read()              # a clip is streamed from the disk, not held as bytes
+        seen.update(url=req.full_url, auth=req.get_header("Authorization"), ctype=req.get_header("Content-type"), body=body, length=req.get_header("Content-length"))
         return R()
     monkeypatch.setattr("urllib.request.urlopen", fake_open)
     sb = SocioBird("https://api.sociobird.example", "SECRETKEY")
@@ -118,6 +119,7 @@ def test_the_client_sends_the_key_only_in_the_authorization_header_over_https(mo
     assert seen["url"] == "https://api.sociobird.example/public/v1/upload" and seen["auth"] == "SECRETKEY"
     assert seen["ctype"].startswith("multipart/form-data; boundary=") and b'filename="clip.mp4"' in seen["body"] and b"VIDEO" in seen["body"]
     assert b"SECRETKEY" not in seen["body"]
+    assert seen["length"] == str(len(seen["body"]))                                 # the announced length is the real one
     for url in ("http://api.sociobird.example", "ftp://x", ""):
         with pytest.raises(ValueError):
             SocioBird(url, "k")
@@ -134,6 +136,76 @@ def test_the_client_refuses_a_huge_video_and_a_reply_without_a_media_id(tmp_path
     monkeypatch.setattr("clipcrow.service.publish.MAX_UPLOAD", 10 ** 9)
     with pytest.raises(PublishError, match="did not accept"):
         SocioBird("https://x.example", "k", request=lambda *a, **k: {"nothing": 1}).upload(f)
+
+
+def test_a_streamed_upload_body_is_the_same_bytes_whatever_the_read_size(tmp_path):
+    from clipcrow.service.publish import _MultipartFile
+    f = tmp_path / "c.mp4"
+    f.write_bytes(bytes(range(256)) * 1000)
+    whole = _MultipartFile("c.mp4", f, "video/mp4", "BOUND").read()
+    assert len(whole) == len(_MultipartFile("c.mp4", f, "video/mp4", "BOUND")) and whole.endswith(b"\r\n--BOUND--\r\n") and bytes(range(256)) * 1000 in whole
+    body, parts = _MultipartFile("c.mp4", f, "video/mp4", "BOUND"), []
+    while True:
+        chunk = body.read(8192)
+        if not chunk:
+            break
+        parts.append(chunk)
+    assert b"".join(parts) == whole and body.read(10) == b""
+
+
+def _clip(tmp_path, size=1000):
+    f = tmp_path / "c.mp4"
+    f.write_bytes(b"0" * size)
+    return f
+
+
+def test_a_busy_server_is_asked_again_but_a_refusal_is_not(tmp_path):
+    f, calls, pauses = _clip(tmp_path), [], []
+
+    def flaky(method, path, **kw):
+        calls.append(path)
+        if len(calls) < 3:
+            raise PublishError("SocioBird refused the request (503).", transient=True)
+        return {"id": "m1", "path": "https://cdn.example/m1.mp4"}
+    sb = SocioBird("https://x.example", "k", request=flaky, sleep=pauses.append)
+    assert sb.upload(f)["id"] == "m1" and len(calls) == 3 and pauses == [2.0, 6.0]
+    refused = SocioBird("https://x.example", "k", request=lambda *a, **k: (_ for _ in ()).throw(PublishError("SocioBird refused the request (401).")), sleep=pauses.append)
+    with pytest.raises(PublishError, match="401"):
+        refused.upload(f)
+    always = SocioBird("https://x.example", "k", request=lambda *a, **k: (_ for _ in ()).throw(PublishError("SocioBird could not be reached.", transient=True)), sleep=lambda s: None)
+    with pytest.raises(PublishError, match="could not be reached"):
+        always.upload(f)
+
+
+def test_a_copy_that_is_not_the_whole_clip_is_uploaded_again_and_never_posted_short(tmp_path):
+    f, ups = _clip(tmp_path, 1000), []
+    sizes = iter([400, 1000])
+    sb = SocioBird("https://x.example", "k", request=lambda m, p, **kw: ups.append(p) or {"id": "m", "path": "https://cdn.example/m.mp4"},
+                   check_remote=lambda url: next(sizes), sleep=lambda s: None)
+    assert sb.upload(f)["id"] == "m" and len(ups) == 2                                  # the short copy was thrown away, the second one is whole
+    short = SocioBird("https://x.example", "k", request=lambda *a, **k: {"id": "m", "path": "https://cdn.example/m.mp4"}, check_remote=lambda url: 400, sleep=lambda s: None)
+    with pytest.raises(PublishError, match="incomplete"):
+        short.upload(f)
+    unknown = SocioBird("https://x.example", "k", request=lambda *a, **k: {"id": "m", "path": "https://cdn.example/m.mp4"}, check_remote=lambda url: None)
+    assert unknown.upload(f)["id"] == "m"                                               # a copy that cannot be measured is not refused
+
+
+def test_creating_a_post_is_repeated_only_when_socio_bird_said_slow_down(tmp_path):
+    calls = []
+
+    def limited(method, path, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise PublishError("SocioBird refused the request (429).", transient=True, rate_limited=True)
+        return [{"postId": "p1"}]
+    ch = Channel("c", "n", "youtube")
+    sb = SocioBird("https://x.example", "k", request=limited, sleep=lambda s: None)
+    assert sb.post(ch, "<p>x</p>", {"id": "m", "path": "p"}, {"__type": "youtube"}, when=None) == "p1" and len(calls) == 2
+    calls.clear()
+    broke = SocioBird("https://x.example", "k", request=lambda *a, **k: calls.append(1) or (_ for _ in ()).throw(PublishError("SocioBird refused the request (502).", transient=True)), sleep=lambda s: None)
+    with pytest.raises(PublishError):
+        broke.post(ch, "<p>x</p>", {"id": "m", "path": "p"}, {"__type": "youtube"}, when=None)
+    assert len(calls) == 1                                                              # a 502 may have created the post: not repeated
 
 
 # --- the API -------------------------------------------------------------------------------------------------------------
@@ -350,3 +422,13 @@ def test_threads_channels_are_listed_get_no_extra_settings_and_a_500_character_l
     assert caption_html("a" * 900, "threads").count("a") == 500
     js = (__import__("pathlib").Path(__file__).resolve().parent.parent / "clipcrow" / "service" / "static" / "app.js").read_text(encoding="utf-8")
     assert "threads: 'Threads'" in js
+
+
+def test_a_restart_marks_posts_it_interrupted_as_failed_instead_of_leaving_them_queued(tmp_path, video_bytes):
+    c, sb, jid, cid, app = setup(tmp_path, video_bytes)
+    app.state.store.add_posts(jid, [{"id": "stuck1", "clip": cid, "channel": "ch-yt", "name": "n", "platform": "youtube", "status": "queued", "detail": "", "when": None, "at": "x"},
+                                    {"id": "done1", "clip": cid, "channel": "ch-yt", "name": "n", "platform": "youtube", "status": "scheduled", "detail": "", "when": None, "at": "x"}])
+    app2 = create_app(tmp_path / "data", FakePipeline(), sociobird=FakeSB())                 # the server starts again over the same data
+    rows = {r["id"]: r for r in app2.state.store.posts(jid)}
+    assert rows["stuck1"]["status"] == "failed" and "restarted" in rows["stuck1"]["detail"]
+    assert rows["done1"]["status"] == "scheduled"
